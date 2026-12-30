@@ -31,5 +31,21 @@ def save_project(records, values, project_id=None):
         updated = {**previous, **values, "updated_at": now}
         return [updated if p["id"] == project_id else p for p in records], updated
     new = {**values, "id": str(uuid4()), "revision": "A", "status": "Borrador",
-           "progress": 0, "created_at": now, "updated_at": now}
+           "progress": 0, "contracts": [], "created_at": now, "updated_at": now}
     return [*records, new], new
+
+def add_contract(records, project_id, description):
+    description = description.strip()
+    if not description:
+        raise ValueError("Ingresa una descripción para la partida.")
+    project = next((p for p in records if p["id"] == project_id), None)
+    if project is None:
+        raise ValueError("El proyecto ya no existe.")
+    contracts = project.get("contracts", [])
+    if any(c["description"].casefold() == description.casefold() for c in contracts):
+        raise ValueError("Ya existe una partida con ese nombre en este proyecto.")
+    sequence = max((int(c["code"]) for c in contracts), default=0) + 1
+    contract = {"id": str(uuid4()), "code": f"{sequence:03d}", "description": description}
+    updated = {**project, "contracts": [*contracts, contract],
+               "updated_at": datetime.now(ZoneInfo("America/Santiago"))}
+    return [updated if p["id"] == project_id else p for p in records], contract
