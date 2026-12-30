@@ -1,0 +1,35 @@
+from datetime import date, datetime
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+STAGES = ("FEL 1", "FEL 2", "FEL 3", "Ingeniería de detalle", "Otra")
+CURRENCIES = ("USD", "CLP", "EUR", "UF")
+STATUSES = ("Borrador", "En desarrollo", "En revisión")
+
+def today():
+    return datetime.now(ZoneInfo("America/Santiago")).date()
+
+def days_left(project, reference=None):
+    return (project["due"] - (reference or today())).days
+
+def save_project(records, values, project_id=None):
+    """Validate and replace a session record. No database side effects."""
+    values = {**values, "code": values["code"].strip().upper(), "name": values["name"].strip()}
+    if not values["code"] or not values["name"]:
+        raise ValueError("El código y el nombre son obligatorios.")
+    if any(p["code"].casefold() == values["code"].casefold() and p["id"] != project_id for p in records):
+        raise ValueError("El código de proyecto ya existe.")
+    if values["due"] < values["start"]:
+        raise ValueError("La fecha de entrega no puede ser anterior al inicio.")
+    if values["stage"] not in STAGES or values["currency"] not in CURRENCIES:
+        raise ValueError("Etapa o moneda inválida.")
+    previous = next((p for p in records if p["id"] == project_id), None)
+    if project_id and previous is None:
+        raise ValueError("El proyecto ya no existe.")
+    now = datetime.now(ZoneInfo("America/Santiago"))
+    if previous:
+        updated = {**previous, **values, "updated_at": now}
+        return [updated if p["id"] == project_id else p for p in records], updated
+    new = {**values, "id": str(uuid4()), "revision": "A", "status": "Borrador",
+           "progress": 0, "created_at": now, "updated_at": now}
+    return [*records, new], new
