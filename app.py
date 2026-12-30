@@ -1,6 +1,6 @@
 import streamlit as st
 from datetime import timedelta
-from project_model import today, days_left, save_project, add_contract, STAGES, CURRENCIES
+from project_model import today, days_left, save_project, add_contract, change_contract, STAGES, CURRENCIES
 from html import escape
 
 st.set_page_config(page_title="Engineering Portal", page_icon=":material/domain:",
@@ -48,6 +48,12 @@ h1 {font-size:2rem;}
 .summary-table .combined td {background:#e6efe6;color:#24573e;font-weight:700;}
 .summary-table .grand td {background:#153044;color:white;font-weight:700;padding:8px;}
 .summary-table .empty td {text-align:center;color:#526a7b;padding:10px;}
+.capex-total {text-align:right;color:#526a7b;line-height:1.2;padding-top:3px;}
+.capex-total small {display:block;font-size:12px;font-weight:600;margin-bottom:5px;}
+.capex-total strong {font-size:23px;font-weight:700;white-space:nowrap;}
+.summary-table .detail-cell {width:34px;text-align:center;white-space:nowrap;}
+.summary-table .detail-arrow {display:inline-block;border:1px solid #c4d0d9;border-radius:4px;padding:0 7px;background:#f5f7f9;color:#a0aeb8;line-height:19px;cursor:not-allowed;}
+.summary-progress {height:8px;background:#dce5eb;border-radius:6px;margin-top:8px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -185,37 +191,89 @@ def detail(p):
             st.session_state.notice = "Proyecto eliminado de la sesión."
             go("projects")
 
-def area_summary(p):
-    a, b = st.columns([4, 1])
-    if a.button("← Volver a ficha"):
-        go("detail", p["id"])
-    a.title("Area Summary")
-    a.caption(f'{p["code"]} · {p["name"]} · Rev. {p["revision"]} · {p["currency"]}')
-    b.metric("CAPEX total", "—")
+def manage_contracts(p):
     contracts = p.get("contracts", [])
-    with st.expander("＋ Nueva partida / contrato", expanded=not contracts):
-        with st.form("new_contract_" + p["id"], clear_on_submit=True):
-            description = st.text_input("Descripción", max_chars=180, placeholder="Ej. Contrato general de montaje")
-            if st.form_submit_button("Agregar partida", type="primary"):
-                try:
-                    updated, contract = add_contract(records, p["id"], description)
-                except ValueError as exc:
-                    st.error(str(exc))
-                else:
-                    st.session_state.projects = updated
-                    st.session_state.notice = f'Partida {contract["code"]} agregada.'
-                    st.rerun()
+    with st.popover("⚙ Gestionar contratos", use_container_width=True):
+        action = st.radio("Acción", ["Agregar", "Editar", "Eliminar"], horizontal=True,
+                          key="contract_action_" + p["id"])
+        if action == "Agregar":
+            with st.form("new_contract_" + p["id"], clear_on_submit=True):
+                description = st.text_input("Descripción", max_chars=180, placeholder="Ej. Contrato general de montaje")
+                if st.form_submit_button("Agregar contrato", type="primary"):
+                    try:
+                        updated, contract = add_contract(records, p["id"], description)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        st.session_state.projects = updated
+                        st.session_state.notice = f'Contrato {contract["code"]} agregado.'
+                        st.rerun()
+        elif not contracts:
+            st.info("No hay contratos.")
+        else:
+            contract_map = {c["id"]: c for c in contracts}
+            selected_id = st.selectbox("Contrato", list(contract_map),
+                                       format_func=lambda key: f'{contract_map[key]["code"]} · {contract_map[key]["description"]}',
+                                       key="manage_contract_" + p["id"])
+            selected = contract_map[selected_id]
+            if action == "Editar":
+                with st.form("edit_contract_" + selected_id):
+                    name = st.text_input("Descripción", selected["description"], max_chars=180)
+                    if st.form_submit_button("Guardar cambios", type="primary"):
+                        try:
+                            st.session_state.projects = change_contract(records, p["id"], selected_id, name)
+                        except ValueError as exc:
+                            st.error(str(exc))
+                        else:
+                            st.session_state.notice = f'Contrato {selected["code"]} actualizado.'
+                            st.rerun()
+            else:
+                st.warning("Se eliminará este contrato de la sesión.")
+                confirm = st.checkbox("Confirmo eliminar este contrato.", key="confirm_contract_" + selected_id)
+                if st.button("Eliminar contrato", disabled=not confirm, key="remove_contract_" + selected_id):
+                    try:
+                        st.session_state.projects = change_contract(records, p["id"], selected_id, remove=True)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        st.session_state.notice = f'Contrato {selected["code"]} eliminado.'
+                        st.rerun()
+
+def area_summary(p):
+    if st.button("← Volver a ficha"):
+        go("detail", p["id"])
+    head, tools, view, console, total = st.columns([3, 2.15, 1.35, 1.35, 2], vertical_alignment="center")
+    head.title("Area Summary")
+    with tools:
+        manage_contracts(p)
+    view.button("Visualizar", icon=":material/visibility:", disabled=True, use_container_width=True)
+    console.button("Consola", icon=":material/terminal:", disabled=True, use_container_width=True)
+    total.markdown('<div class="capex-total"><small>CAPEX total</small><strong>—</strong></div>', unsafe_allow_html=True)
+    st.caption(f'{p["code"]} · {p["name"]} · Rev. {p["revision"]} · Moneda {p["currency"]}')
+    with st.container(border=True):
+        x,y,z,w = st.columns([1,1,1.3,1.15], vertical_alignment="center")
+        x.caption("Entrega")
+        x.write(p["due"].strftime("%d-%m-%Y"))
+        y.caption("Plazo restante")
+        days = days_left(p)
+        y.markdown(f'**{days} días**' if days >= 0 else f'**{abs(days)} días de atraso**')
+        z.caption("Avance del CAPEX · Pendiente")
+        z.markdown('<div class="summary-progress" aria-label="Avance pendiente de cálculo"></div>', unsafe_allow_html=True)
+        w.caption("Estado")
+        w.write(p["status"])
+    contracts = p.get("contracts", [])
     currency = escape(p["currency"])
-    rows = ['<tr class="section"><td colspan="9">COSTOS DIRECTOS / CONTRATOS</td></tr>']
+    arrow = '<td class="detail-cell"><span class="detail-arrow" aria-label="Detalle aún no disponible" title="Detalle aún no disponible">→</span></td>'
+    rows = ['<tr class="section"><td colspan="10">COSTOS DIRECTOS / CONTRATOS</td></tr>']
     for contract in contracts:
         rows.append('<tr><td>' + escape(contract["code"]) + '</td><td>' +
-                    escape(contract["description"]) + '</td>' + '<td>—</td>' * 7 + '</tr>')
+                    escape(contract["description"]) + '</td>' + '<td>—</td>' * 7 + arrow + '</tr>')
     if not contracts:
-        rows.append('<tr class="empty"><td colspan="9">Sin partidas. Agrega la primera para comenzar.</td></tr>')
-    rows.append('<tr class="subtotal"><td></td><td>TOTAL COSTOS DIRECTOS</td>' + '<td>—</td>' * 7 + '</tr>')
-    rows.append('<tr class="section"><td colspan="9">COSTOS INDIRECTOS</td></tr>')
+        rows.append('<tr class="empty"><td colspan="10">Sin contratos. Agrega el primero en Gestionar contratos.</td></tr>')
+    rows.append('<tr class="subtotal"><td></td><td>TOTAL COSTOS DIRECTOS</td>' + '<td>—</td>' * 7 + arrow + '</tr>')
+    rows.append('<tr class="section"><td colspan="10">COSTOS INDIRECTOS</td></tr>')
     for label in ("Fletes", "Permisos", "Estudios complementarios", "Ingeniería", "Administración de proyecto", "Otros"):
-        rows.append('<tr><td></td><td>' + label + '</td>' + '<td></td>' * 5 + '<td>—</td><td></td></tr>')
+        rows.append('<tr><td></td><td>' + label + '</td>' + '<td></td>' * 5 + '<td>—</td><td></td><td></td></tr>')
     for style, label in (
         ("subtotal","TOTAL COSTOS INDIRECTOS"),
         ("combined","TOTAL COSTOS DIRECTOS E INDIRECTOS"),
@@ -224,19 +282,24 @@ def area_summary(p):
         ("","TOTAL COSTOS EQUIPAMIENTOS I+D"),
         ("grand","CAPEX TOTAL"),
     ):
-        rows.append(f'<tr class="{style}"><td></td><td>{label}</td>' + '<td></td>' * 5 + '<td>—</td><td></td></tr>')
+        rows.append(f'<tr class="{style}"><td></td><td>{label}</td>' + '<td></td>' * 5 + '<td>—</td><td></td>' + (arrow if label == "TOTAL COSTOS INDIRECTOS" else "<td></td>") + '</tr>')
     with st.container(border=True):
         st.markdown("**Resumen por contratos y costos indirectos**")
         st.markdown(
             '<div class="summary-wrap"><table class="summary-table"><thead><tr>'
             '<th rowspan="2">Contrato</th><th rowspan="2">Descripción</th>'
             '<th colspan="2">Compras directas</th><th>Compras contratista</th>'
-            '<th colspan="2">Construcción</th><th rowspan="2">Total '+currency+'</th><th rowspan="2">%</th>'
+            '<th colspan="2">Construcción</th><th rowspan="2">Total '+currency+'</th><th rowspan="2">%</th><th rowspan="2" aria-label="Detalle"></th>'
             '</tr><tr><th>Foráneo '+currency+'</th><th>Local '+currency+'</th>'
             '<th>Local '+currency+'</th><th>Costo '+currency+'</th><th>HH</th></tr></thead>'
             '<tbody>' + ''.join(rows) + '</tbody></table></div>',
             unsafe_allow_html=True)
         st.caption("Estructura de planificación. Importes y avance pendientes del motor de cálculo.")
+    p1,p2,p3,p4 = st.columns(4)
+    p1.button("Registro de partidas", icon=":material/list_alt:", disabled=True, use_container_width=True)
+    p2.button("PU", icon=":material/calculate:", disabled=True, use_container_width=True)
+    p3.button("Rates & Totals", icon=":material/request_quote:", disabled=True, use_container_width=True)
+    p4.button("Bases y supuestos", icon=":material/description:", disabled=True, use_container_width=True)
 
 screen = st.session_state.screen
 if screen == "home":
