@@ -2,6 +2,7 @@ import streamlit as st
 from datetime import timedelta
 from project_model import today, days_left, save_project, add_contract, change_contract, STAGES, CURRENCIES
 from html import escape
+from project_store import ProjectStore, StoreError
 
 st.set_page_config(page_title="Engineering Portal", page_icon=":material/domain:",
                    layout="wide", initial_sidebar_state="expanded")
@@ -57,11 +58,41 @@ h1 {font-size:2rem;}
 </style>
 """, unsafe_allow_html=True)
 
-if "projects" not in st.session_state:
-    st.session_state.projects = []
-    st.session_state.screen = "home"
-    st.session_state.selected = None
-    st.session_state.notice = None
+if "project_store" not in st.session_state:
+    st.title("Engineering Portal")
+    st.caption("Acceso de desarrollo")
+    left, center, right = st.columns([1, 1.35, 1])
+    with center:
+        with st.form("portal_login", clear_on_submit=True):
+            st.subheader("Iniciar sesión")
+            email = st.text_input("Correo electrónico")
+            password = st.text_input("Contraseña", type="password")
+            if st.form_submit_button("Entrar", type="primary", use_container_width=True):
+                try:
+                    store = ProjectStore.login(email, password)
+                    loaded = store.list_projects()
+                except StoreError as exc:
+                    st.error(str(exc))
+                else:
+                    st.session_state.project_store = store
+                    st.session_state.projects = loaded
+                    st.session_state.screen = "home"
+                    st.session_state.selected = None
+                    st.session_state.notice = None
+                    st.rerun()
+        st.caption("Solo cuentas autorizadas. Usa datos de prueba.")
+    st.stop()
+
+store = st.session_state.project_store
+
+def commit_records(updated):
+    try:
+        store.save_change(st.session_state.projects, updated)
+    except StoreError as exc:
+        st.error(str(exc))
+        return False
+    st.session_state.projects = updated
+    return True
 
 def go(screen, selected=None):
     st.session_state.screen = screen
@@ -83,6 +114,17 @@ with st.sidebar:
     st.divider()
     st.caption("Módulo 01 · Plataforma base")
     st.caption("Ambiente de demostración")
+    if st.button("Recargar proyectos", use_container_width=True):
+        try:
+            st.session_state.projects = store.list_projects()
+        except StoreError as exc:
+            st.error(str(exc))
+        else:
+            go("projects")
+    if st.button("Cerrar sesión", use_container_width=True):
+        store.logout()
+        st.session_state.clear()
+        st.rerun()
 
 records = st.session_state.projects
 if st.session_state.notice:
@@ -123,9 +165,9 @@ def project_form(existing=None):
         except ValueError as exc:
             st.error(str(exc))
         else:
-            st.session_state.projects = updated
-            st.session_state.notice = "Proyecto guardado en esta sesión."
-            go("detail", project["id"])
+            if commit_records(updated):
+                st.session_state.notice = "Proyecto guardado en Supabase."
+                go("detail", project["id"])
     if st.button("← Cancelar"):
         go("detail", current["id"]) if existing else go("projects")
 
@@ -185,11 +227,11 @@ def detail(p):
     if b.button("Area Summary →", type="primary", use_container_width=True):
         go("summary", p["id"])
     with st.expander("Eliminar proyecto"):
-        confirmed = st.checkbox("Confirmo eliminar este proyecto de la sesión.", key="confirm_"+p["id"])
+        confirmed = st.checkbox("Confirmo eliminar este proyecto y sus contratos de la base de datos.", key="confirm_"+p["id"])
         if st.button("Eliminar", disabled=not confirmed, key="delete_"+p["id"]):
-            st.session_state.projects = [item for item in records if item["id"] != p["id"]]
-            st.session_state.notice = "Proyecto eliminado de la sesión."
-            go("projects")
+            if commit_records([item for item in records if item["id"] != p["id"]]):
+                st.session_state.notice = "Proyecto eliminado."
+                go("projects")
 
 def manage_contracts(p):
     contracts = p.get("contracts", [])
@@ -205,9 +247,9 @@ def manage_contracts(p):
                     except ValueError as exc:
                         st.error(str(exc))
                     else:
-                        st.session_state.projects = updated
-                        st.session_state.notice = f'Contrato {contract["code"]} agregado.'
-                        st.rerun()
+                        if commit_records(updated):
+                            st.session_state.notice = f'Contrato {contract["code"]} agregado.'
+                            st.rerun()
         elif not contracts:
             st.info("No hay contratos.")
         else:
@@ -221,23 +263,25 @@ def manage_contracts(p):
                     name = st.text_input("Descripción", selected["description"], max_chars=180)
                     if st.form_submit_button("Guardar cambios", type="primary"):
                         try:
-                            st.session_state.projects = change_contract(records, p["id"], selected_id, name)
+                            updated = change_contract(records, p["id"], selected_id, name)
                         except ValueError as exc:
                             st.error(str(exc))
                         else:
-                            st.session_state.notice = f'Contrato {selected["code"]} actualizado.'
-                            st.rerun()
+                            if commit_records(updated):
+                                st.session_state.notice = f'Contrato {selected["code"]} actualizado.'
+                                st.rerun()
             else:
-                st.warning("Se eliminará este contrato de la sesión.")
+                st.warning("Se eliminará este contrato de la base de datos.")
                 confirm = st.checkbox("Confirmo eliminar este contrato.", key="confirm_contract_" + selected_id)
                 if st.button("Eliminar contrato", disabled=not confirm, key="remove_contract_" + selected_id):
                     try:
-                        st.session_state.projects = change_contract(records, p["id"], selected_id, remove=True)
+                        updated = change_contract(records, p["id"], selected_id, remove=True)
                     except ValueError as exc:
                         st.error(str(exc))
                     else:
-                        st.session_state.notice = f'Contrato {selected["code"]} eliminado.'
-                        st.rerun()
+                        if commit_records(updated):
+                            st.session_state.notice = f'Contrato {selected["code"]} eliminado.'
+                            st.rerun()
 
 def area_summary(p):
     if st.button("← Volver a ficha"):
@@ -326,4 +370,4 @@ else:
     else:
         detail(selected)
 st.divider()
-st.caption("Datos ficticios únicamente. Guardado temporal por sesión; sin autenticación ni persistencia en Supabase.")
+st.caption("Ambiente de pruebas · Datos ficticios únicamente · Almacenamiento en Supabase.")
