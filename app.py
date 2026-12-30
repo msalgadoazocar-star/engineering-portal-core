@@ -7,17 +7,35 @@ st.set_page_config(page_title="Engineering Portal", page_icon=":material/domain:
 
 st.markdown("""
 <style>
-.stApp {background:#f3f5f7;color:#182c3d}
-[data-testid="stSidebar"] {background:#172a3b}
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {color:#e5edf3}
-[data-testid="stSidebar"] .stButton button {width:100%; min-height:2.35rem; background:transparent;
- color:#d9e5ee; border:0; border-bottom:1px solid #344555; border-radius:4px; font-weight:400}
-[data-testid="stSidebar"] .stButton button[kind="primary"] {background:#2c4d5e;color:white;border-left:3px solid #42b8b1}
-[data-testid="stSidebar"] .stButton button:disabled {color:#8697a4; opacity:.66}
-[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {color:#a6bac8}
-.block-container {max-width:1450px;padding-top:3.7rem;padding-bottom:2rem}
-h1,h2,h3 {color:#182c3d;letter-spacing:-.025em}
-div[data-testid="stMetricValue"] {color:#19765f}
+:root {--ink:#153044;--teal:#0f766e;}
+[data-testid="stAppViewContainer"], .stApp {background:#f3f6f8;color:#153044;}
+[data-testid="stHeader"] {background:rgba(243,246,248,.95);color:#153044;}
+[data-testid="stSidebar"] {background:#142b3e;}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#b4c6d3;}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] {color:#b4c6d3;}
+[data-testid="stSidebar"] button[kind="header"] {color:#f5f8fb;}
+[data-testid="stSidebar"] hr {margin:.75rem 0;border-color:rgba(180,198,211,.18);}
+.st-key-sidebar_nav [data-testid="stVerticalBlock"] {gap:3px;}
+.st-key-sidebar_nav [data-testid="stButton"] {margin:0;}
+.st-key-sidebar_nav button {display:flex;justify-content:center;align-items:center;text-align:center;width:100%;min-height:35px;padding:7px 12px;border:1px solid transparent;border-bottom:1px solid rgba(180,198,211,.12);border-left:3px solid transparent;border-radius:5px;background:transparent;color:#dbe7ef;font-size:13px;font-weight:400;line-height:1.25;box-shadow:none;}
+.st-key-sidebar_nav button [data-testid="stMarkdownContainer"] {width:100%;}
+.st-key-sidebar_nav button [data-testid="stMarkdownContainer"] p {color:#dbe7ef;font-size:13px;font-weight:400;text-align:center;margin:0;line-height:1.25;}
+.st-key-sidebar_nav button:not(:disabled):hover {background:#203f53;border-color:transparent;border-left-color:#43877f;}
+.st-key-sidebar_nav button[data-testid="stBaseButton-primary"], .st-key-sidebar_nav button[kind="primary"] {background:#285064;border:1px solid #30596c;border-left:3px solid #34b6a5;color:#f5f8fb;}
+.st-key-sidebar_nav button:disabled {opacity:.55;cursor:not-allowed;}
+.st-key-sidebar_nav button:focus-visible {outline:2px solid #34b6a5;outline-offset:1px;}
+.block-container {max-width:1500px;padding-top:4.1rem;padding-bottom:3rem;}
+h1,h2,h3 {color:#153044;letter-spacing:-.035em;}
+h1 {font-size:2rem;}
+[data-testid="stMetric"] {background:white;border:1px solid #dce5eb;border-radius:8px;padding:14px 18px;}
+[data-testid="stMetricValue"] {font-size:1.7rem;color:#19765f;}
+[data-testid="stMetricLabel"], [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] p {color:#153044;}
+[data-testid="stForm"], [data-testid="stVerticalBlockBorderWrapper"] {border-color:#dce5eb;border-radius:8px;}
+[data-testid="stButton"] button {border-radius:7px;}
+.brand {display:flex;gap:12px;align-items:center;margin-bottom:16px;}
+.brandmark {background:#14b8a6;border-radius:9px;width:39px;height:39px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff;}
+.brandname {font-weight:700;font-size:15px;line-height:1.2;color:#f5f8fb;}
+.brandversion {font-size:11px;color:#b4c6d3;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -33,18 +51,17 @@ def go(screen, selected=None):
     st.rerun()
 
 with st.sidebar:
-    st.markdown("### EP · Engineering Portal")
-    st.caption("V0.1 Alpha · Core")
-    st.divider()
+    st.markdown('<div class="brand"><div class="brandmark">EP</div><div><div class="brandname">Engineering<br>Portal</div><div class="brandversion">V0.1 Alpha · Core</div></div></div>', unsafe_allow_html=True)
     st.caption("ESPACIO DE TRABAJO")
     screen = st.session_state.screen
-    if st.button("Inicio", type="primary" if screen == "home" else "secondary"):
-        go("home")
-    if st.button("Proyectos activos", type="secondary" if screen == "home" else "primary"):
-        go("projects")
-    for name in ["Inspector", "Historial de proyectos", "Activos", "Análisis",
-                 "Reportes", "Usuarios", "Configuración"]:
-        st.button(name, disabled=True)
+    with st.container(key="sidebar_nav"):
+        if st.button("Inicio", type="primary" if screen == "home" else "secondary", use_container_width=True):
+            go("home")
+        if st.button("Proyectos activos", type="secondary" if screen == "home" else "primary", use_container_width=True):
+            go("projects")
+        for name in ["Inspector", "Historial de proyectos", "Activos", "Análisis",
+                     "Reportes", "Usuarios", "Configuración"]:
+            st.button(name, disabled=True, use_container_width=True)
     st.divider()
     st.caption("Módulo 01 · Plataforma base")
     st.caption("Ambiente de demostración")
