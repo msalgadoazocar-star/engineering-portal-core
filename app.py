@@ -1,6 +1,7 @@
 import streamlit as st
 from datetime import timedelta
-from project_model import today, days_left, save_project, STAGES, CURRENCIES, STATUSES
+from project_model import today, days_left, save_project, add_contract, STAGES, CURRENCIES
+from html import escape
 
 st.set_page_config(page_title="Engineering Portal", page_icon=":material/domain:",
                    layout="wide", initial_sidebar_state="expanded")
@@ -36,6 +37,17 @@ h1 {font-size:2rem;}
 .brandmark {background:#14b8a6;border-radius:9px;width:39px;height:39px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff;}
 .brandname {font-weight:700;font-size:15px;line-height:1.2;color:#f5f8fb;}
 .brandversion {font-size:11px;color:#b4c6d3;}
+.summary-wrap {overflow-x:auto;}
+.summary-table {width:100%;border-collapse:collapse;font-size:12px;line-height:1.4;color:#153044;font-variant-numeric:tabular-nums;}
+.summary-table th,.summary-table td {border:1px solid #dce5eb;padding:5px 7px;}
+.summary-table th {background:#e8eef3;text-align:center;font-weight:650;}
+.summary-table td {text-align:right;white-space:nowrap;}
+.summary-table td:nth-child(-n+2) {text-align:left;white-space:normal;}
+.summary-table .section td {background:#edf2f5;text-align:center;font-weight:700;}
+.summary-table .subtotal td {background:#e3edf0;font-weight:700;}
+.summary-table .combined td {background:#e6efe6;color:#24573e;font-weight:700;}
+.summary-table .grand td {background:#153044;color:white;font-weight:700;padding:8px;}
+.summary-table .empty td {text-align:center;color:#526a7b;padding:10px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -128,8 +140,8 @@ def project_list():
             a.caption(f'{p["code"]} · {p["stage"]} · Rev. {p["revision"]}')
             b.caption("Entrega")
             b.write(p["due"].strftime("%d-%m-%Y"))
-            c.caption("Avance declarado")
-            c.progress(p["progress"]/100, text=f'{p["progress"]}%')
+            c.caption("Avance automático")
+            c.write("—")
             d.caption("Días restantes")
             d.write(str(days_left(p)))
             x,y = st.columns([4,1])
@@ -144,7 +156,7 @@ def detail(p):
     st.caption(f'{p["code"]} · Rev. {p["revision"]} · {p["stage"]}')
     a,b,c = st.columns(3)
     a.metric("Días restantes", days_left(p))
-    b.metric("Avance declarado", f'{p["progress"]}%')
+    b.metric("Avance automático", "—")
     c.metric("Estado", p["status"])
     if days_left(p) < 0:
         st.warning("Fecha de entrega vencida.")
@@ -161,27 +173,70 @@ def detail(p):
             b.write(val)
         st.caption("Alcance")
         st.write(p["scope"] or "—")
-    with st.form("progress_"+p["id"]):
-        a,b = st.columns(2)
-        status = a.selectbox("Estado", STATUSES, index=STATUSES.index(p["status"]))
-        progress = b.slider("Avance declarado (%)", 0,100,p["progress"])
-        if st.form_submit_button("Actualizar avance"):
-            from datetime import datetime
-            from zoneinfo import ZoneInfo
-            st.session_state.projects = [{**item,"progress":progress,"status":status,
-                                          "updated_at":datetime.now(ZoneInfo("America/Santiago"))} if item["id"]==p["id"] else item for item in records]
-            st.session_state.notice = "Avance actualizado."
-            st.rerun()
     a,b = st.columns(2)
     if a.button("Editar ficha", use_container_width=True):
         go("edit",p["id"])
-    b.button("Area Summary · Próximo módulo", disabled=True, use_container_width=True)
+    if b.button("Area Summary →", type="primary", use_container_width=True):
+        go("summary", p["id"])
     with st.expander("Eliminar proyecto"):
         confirmed = st.checkbox("Confirmo eliminar este proyecto de la sesión.", key="confirm_"+p["id"])
         if st.button("Eliminar", disabled=not confirmed, key="delete_"+p["id"]):
             st.session_state.projects = [item for item in records if item["id"] != p["id"]]
             st.session_state.notice = "Proyecto eliminado de la sesión."
             go("projects")
+
+def area_summary(p):
+    a, b = st.columns([4, 1])
+    if a.button("← Volver a ficha"):
+        go("detail", p["id"])
+    a.title("Area Summary")
+    a.caption(f'{p["code"]} · {p["name"]} · Rev. {p["revision"]} · {p["currency"]}')
+    b.metric("CAPEX total", "—")
+    contracts = p.get("contracts", [])
+    with st.expander("＋ Nueva partida / contrato", expanded=not contracts):
+        with st.form("new_contract_" + p["id"], clear_on_submit=True):
+            description = st.text_input("Descripción", max_chars=180, placeholder="Ej. Contrato general de montaje")
+            if st.form_submit_button("Agregar partida", type="primary"):
+                try:
+                    updated, contract = add_contract(records, p["id"], description)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    st.session_state.projects = updated
+                    st.session_state.notice = f'Partida {contract["code"]} agregada.'
+                    st.rerun()
+    currency = escape(p["currency"])
+    rows = ['<tr class="section"><td colspan="9">COSTOS DIRECTOS / CONTRATOS</td></tr>']
+    for contract in contracts:
+        rows.append('<tr><td>' + escape(contract["code"]) + '</td><td>' +
+                    escape(contract["description"]) + '</td>' + '<td>—</td>' * 7 + '</tr>')
+    if not contracts:
+        rows.append('<tr class="empty"><td colspan="9">Sin partidas. Agrega la primera para comenzar.</td></tr>')
+    rows.append('<tr class="subtotal"><td></td><td>TOTAL COSTOS DIRECTOS</td>' + '<td>—</td>' * 7 + '</tr>')
+    rows.append('<tr class="section"><td colspan="9">COSTOS INDIRECTOS</td></tr>')
+    for label in ("Fletes", "Permisos", "Estudios complementarios", "Ingeniería", "Administración de proyecto", "Otros"):
+        rows.append('<tr><td></td><td>' + label + '</td>' + '<td></td>' * 5 + '<td>—</td><td></td></tr>')
+    for style, label in (
+        ("subtotal","TOTAL COSTOS INDIRECTOS"),
+        ("combined","TOTAL COSTOS DIRECTOS E INDIRECTOS"),
+        ("","Contingencia"),
+        ("subtotal","TOTAL COSTOS DEL PROYECTO"),
+        ("","TOTAL COSTOS EQUIPAMIENTOS I+D"),
+        ("grand","CAPEX TOTAL"),
+    ):
+        rows.append(f'<tr class="{style}"><td></td><td>{label}</td>' + '<td></td>' * 5 + '<td>—</td><td></td></tr>')
+    with st.container(border=True):
+        st.markdown("**Resumen por contratos y costos indirectos**")
+        st.markdown(
+            '<div class="summary-wrap"><table class="summary-table"><thead><tr>'
+            '<th rowspan="2">Contrato</th><th rowspan="2">Descripción</th>'
+            '<th colspan="2">Compras directas</th><th>Compras contratista</th>'
+            '<th colspan="2">Construcción</th><th rowspan="2">Total '+currency+'</th><th rowspan="2">%</th>'
+            '</tr><tr><th>Foráneo '+currency+'</th><th>Local '+currency+'</th>'
+            '<th>Local '+currency+'</th><th>Costo '+currency+'</th><th>HH</th></tr></thead>'
+            '<tbody>' + ''.join(rows) + '</tbody></table></div>',
+            unsafe_allow_html=True)
+        st.caption("Estructura de planificación. Importes y avance pendientes del motor de cálculo.")
 
 screen = st.session_state.screen
 if screen == "home":
@@ -203,6 +258,8 @@ else:
         go("projects")
     elif screen == "edit":
         project_form(selected)
+    elif screen == "summary":
+        area_summary(selected)
     else:
         detail(selected)
 st.divider()
