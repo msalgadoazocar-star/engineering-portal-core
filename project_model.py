@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -26,6 +27,11 @@ def save_project(records, values, project_id=None):
     previous = next((p for p in records if p["id"] == project_id), None)
     if project_id and previous is None:
         raise ValueError("El proyecto ya no existe.")
+    for field in ("client_reviewer_name", "client_reviewer_email"):
+        values[field] = (values.get(field, (previous or {}).get(field, "")) or "").strip()
+    email = values["client_reviewer_email"]
+    if email and (len(email) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)):
+        raise ValueError("Ingresa un correo válido para el responsable del cliente.")
     now = datetime.now(ZoneInfo("America/Santiago"))
     if previous:
         updated = {**previous, **values, "updated_at": now}
