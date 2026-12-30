@@ -151,6 +151,9 @@ def project_form(existing=None):
         lead = a.text_input("Responsable del proyecto", current.get("lead", ""))
         capex_lead = b.text_input("Responsable CAPEX", current.get("capex_lead", ""))
         a, b = st.columns(2)
+        client_reviewer_name = a.text_input("Nombre del responsable del cliente", current.get("client_reviewer_name", "") or "", max_chars=180)
+        client_reviewer_email = b.text_input("Correo del responsable del cliente", current.get("client_reviewer_email", "") or "", max_chars=254)
+        a, b = st.columns(2)
         start = a.date_input("Fecha de inicio", current.get("start", today()), format="DD/MM/YYYY")
         due = b.date_input("Fecha de entrega *", current.get("due", today() + timedelta(days=30)), format="DD/MM/YYYY")
         scope = st.text_area("Descripción y alcance", current.get("scope", ""))
@@ -159,6 +162,7 @@ def project_form(existing=None):
         values = dict(code=code, name=name, client=client.strip(), plant=plant.strip(),
                       location=location.strip(), stage=stage, currency=currency,
                       document=doc.strip(), lead=lead.strip(), capex_lead=capex_lead.strip(),
+                      client_reviewer_name=client_reviewer_name, client_reviewer_email=client_reviewer_email,
                       start=start, due=due, scope=scope.strip())
         try:
             updated, project = save_project(records, values, current.get("id"))
@@ -219,6 +223,11 @@ def detail(p):
                            ("Moneda",p["currency"]), ("Documento CAPEX",p["document"] or "—")]:
             b.caption(label)
             b.write(val)
+        a, b = st.columns(2)
+        a.caption("Responsable del cliente")
+        a.text(p.get("client_reviewer_name") or "—")
+        b.caption("Correo del responsable del cliente")
+        b.text(p.get("client_reviewer_email") or "—")
         st.caption("Alcance")
         st.write(p["scope"] or "—")
     a,b = st.columns(2)
