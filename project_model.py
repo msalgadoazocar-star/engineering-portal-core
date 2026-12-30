@@ -44,8 +44,31 @@ def add_contract(records, project_id, description):
     contracts = project.get("contracts", [])
     if any(c["description"].casefold() == description.casefold() for c in contracts):
         raise ValueError("Ya existe una partida con ese nombre en este proyecto.")
-    sequence = max((int(c["code"]) for c in contracts), default=0) + 1
+    sequence = max(project.get("contract_sequence", 0), max((int(c["code"]) for c in contracts), default=0)) + 1
     contract = {"id": str(uuid4()), "code": f"{sequence:03d}", "description": description}
-    updated = {**project, "contracts": [*contracts, contract],
+    updated = {**project, "contracts": [*contracts, contract], "contract_sequence": sequence,
                "updated_at": datetime.now(ZoneInfo("America/Santiago"))}
     return [updated if p["id"] == project_id else p for p in records], contract
+
+def change_contract(records, project_id, contract_id, description=None, *, remove=False):
+    """Rename or remove a contract without changing the identifiers of other contracts."""
+    project = next((p for p in records if p["id"] == project_id), None)
+    if project is None:
+        raise ValueError("El proyecto ya no existe.")
+    contracts = project.get("contracts", [])
+    contract = next((c for c in contracts if c["id"] == contract_id), None)
+    if contract is None:
+        raise ValueError("El contrato ya no existe.")
+    sequence = max(project.get("contract_sequence", 0), max((int(c["code"]) for c in contracts), default=0))
+    if remove:
+        changed = [c for c in contracts if c["id"] != contract_id]
+    else:
+        description = (description or "").strip()
+        if not description:
+            raise ValueError("Ingresa una descripción para el contrato.")
+        if any(c["id"] != contract_id and c["description"].casefold() == description.casefold() for c in contracts):
+            raise ValueError("Ya existe un contrato con ese nombre.")
+        changed = [{**c, "description": description} if c["id"] == contract_id else c for c in contracts]
+    updated = {**project, "contracts": changed, "contract_sequence": sequence,
+               "updated_at": datetime.now(ZoneInfo("America/Santiago"))}
+    return [updated if p["id"] == project_id else p for p in records]
