@@ -55,6 +55,8 @@ h1 {font-size:2rem;}
 .summary-table .detail-cell {width:34px;text-align:center;white-space:nowrap;}
 .summary-table .detail-arrow {display:inline-block;border:1px solid #c4d0d9;border-radius:4px;padding:0 7px;background:#f5f7f9;color:#a0aeb8;line-height:19px;cursor:not-allowed;}
 .summary-progress {height:8px;background:#dce5eb;border-radius:6px;margin-top:8px;}
+[class*="st-key-project_card_"] [data-testid="stVerticalBlock"] {gap:3px;}
+[class*="st-key-project_card_"] [data-testid="stMarkdownContainer"] p {margin-bottom:0;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -186,19 +188,17 @@ def project_list():
     if not visible:
         st.info("No se encontraron proyectos." if query else "No hay proyectos creados. Comienza con Nuevo proyecto.")
     for p in visible:
-        with st.container(border=True):
-            a,b,c,d = st.columns([4,2,2,1])
+        with st.container(border=True, key="project_card_"+p["id"]):
+            a,b,c,d,e = st.columns([4,2,2,1.3,1.4], vertical_alignment="center")
             a.markdown("**" + p["name"].replace("*", "\\*") + "**")
-            a.caption(f'{p["code"]} · {p["stage"]} · Rev. {p["revision"]}')
+            a.caption(f'{p["code"]} · {p["stage"]} · Rev. {p["revision"]} · {p["status"]}')
             b.caption("Entrega")
             b.write(p["due"].strftime("%d-%m-%Y"))
             c.caption("Avance automático")
             c.write("—")
             d.caption("Días restantes")
             d.write(str(days_left(p)))
-            x,y = st.columns([4,1])
-            x.caption(p["status"])
-            if y.button("Abrir →", key="open_"+p["id"], use_container_width=True):
+            if e.button("Abrir →", key="open_"+p["id"], use_container_width=True):
                 go("detail", p["id"])
 
 def detail(p):
