@@ -116,17 +116,25 @@ with st.sidebar:
     st.divider()
     st.caption("Módulo 01 · Plataforma base")
     st.caption("Ambiente de demostración")
-    if st.button("Recargar proyectos", use_container_width=True):
-        try:
-            st.session_state.projects = store.list_projects()
-        except StoreError as exc:
-            st.error(str(exc))
-        else:
-            go("projects")
     if st.button("Cerrar sesión", use_container_width=True):
         store.logout()
         st.session_state.clear()
         st.rerun()
+
+# Global refresh: keep the current screen and selected project.
+_, refresh_col = st.columns([4, 1])
+editing_project = st.session_state.screen in ("new", "edit")
+if refresh_col.button("Recargar proyectos", icon=":material/refresh:",
+                      key="global_refresh_projects", use_container_width=True,
+                      disabled=editing_project,
+                      help="Guarda o cancela la edición antes de recargar." if editing_project
+                      else "Actualiza desde Supabase sin cambiar de pantalla. Guarda antes cualquier formulario abierto."):
+    try:
+        st.session_state.projects = store.list_projects()
+    except StoreError as exc:
+        st.error(str(exc))
+    else:
+        st.session_state.notice = "Proyectos actualizados."
 
 records = st.session_state.projects
 if st.session_state.notice:
