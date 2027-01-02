@@ -121,20 +121,26 @@ with st.sidebar:
         st.session_state.clear()
         st.rerun()
 
-# Global refresh: keep the current screen and selected project.
-_, refresh_col = st.columns([4, 1])
-editing_project = st.session_state.screen in ("new", "edit")
-if refresh_col.button("Recargar proyectos", icon=":material/refresh:",
-                      key="global_refresh_projects", use_container_width=True,
-                      disabled=editing_project,
-                      help="Guarda o cancela la edición antes de recargar." if editing_project
-                      else "Actualiza desde Supabase sin cambiar de pantalla. Guarda antes cualquier formulario abierto."):
+# Refresh callback runs before rendering so all views use fresh records.
+def refresh_projects():
     try:
         st.session_state.projects = store.list_projects()
     except StoreError as exc:
-        st.error(str(exc))
-    else:
-        st.session_state.notice = "Proyectos actualizados."
+        st.session_state.refresh_error = str(exc)
+
+def refresh_button(col):
+    editing = st.session_state.screen in ("new", "edit")
+    col.button("Recargar proyectos", icon=":material/refresh:",
+               key="global_refresh_projects", on_click=refresh_projects,
+               disabled=editing,
+               help="Guarda o cancela la edición antes de recargar." if editing
+               else "Actualiza desde Supabase sin cambiar de pantalla.")
+
+if st.session_state.screen not in ("detail", "summary"):
+    refresh_col, _ = st.columns([1.5, 6])
+    refresh_button(refresh_col)
+if st.session_state.get("refresh_error"):
+    st.error(st.session_state.pop("refresh_error"))
 
 records = st.session_state.projects
 if st.session_state.notice:
@@ -210,8 +216,10 @@ def project_list():
                 go("detail", p["id"])
 
 def detail(p):
-    if st.button("← Volver a proyectos"):
+    back, refresh, _ = st.columns([1.3, 1.6, 6], vertical_alignment="center")
+    if back.button("← Volver a proyectos"):
         go("projects")
+    refresh_button(refresh)
     st.title(p["name"])
     st.caption(f'{p["code"]} · Rev. {p["revision"]} · {p["stage"]}')
     a,b,c = st.columns(3)
@@ -301,8 +309,10 @@ def manage_contracts(p):
                             st.rerun()
 
 def area_summary(p):
-    if st.button("← Volver a ficha"):
+    back, refresh, _ = st.columns([1.3, 1.6, 6], vertical_alignment="center")
+    if back.button("← Volver a ficha"):
         go("detail", p["id"])
+    refresh_button(refresh)
     head, tools, view, console, total = st.columns([3, 2.15, 1.35, 1.35, 2], vertical_alignment="center")
     head.title("Area Summary")
     with tools:
